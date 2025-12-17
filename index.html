@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>オセロ（b.png = プレイヤー）</title>
+  <style>
+    :root{
+      --cell: min(10.5vw, 54px);
+      --gap: 2px;
+      --board-bg: #0b6b3a;
+      --line: rgba(0,0,0,.35);
+      --hint: rgba(255,255,255,.25);
+      --panel: rgba(255,255,255,.08);
+      --text: #f2f2f2;
+    }
+    body{
+      margin:0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      background:#111;
+      color:var(--text);
+      display:flex;
+      justify-content:center;
+    }
+    .wrap{
+      width:min(720px, 100%);
+      padding:16px 12px 24px;
+    }
+    h1{ font-size:18px; margin:0 0 10px; font-weight:700; }
+    .top{
+      display:flex;
+      gap:12px;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+      margin-bottom:10px;
+    }
+    .panel{
+      background:var(--panel);
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      padding:10px 12px;
+      flex: 1 1 240px;
+    }
+    .row{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      flex-wrap:wrap;
+    }
+    .badge{
+      display:inline-flex;
+      gap:8px;
+      align-items:center;
+      padding:6px 10px;
+      border-radius:999px;
+      background:rgba(0,0,0,.25);
+      border:1px solid rgba(255,255,255,.12);
+      font-size:13px;
+    }
+    .mini{
+      width:22px;height:22px;border-radius:6px;
+      background:rgba(255,255,255,.08);
+      display:grid;place-items:center;
+      overflow:hidden;
+    }
+    .mini img{ width:100%; height:100%; object-fit:contain; }
+    .btns{ display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+    button{
+      appearance:none;
+      border:none;
+      border-radius:10px;
+      padding:10px 12px;
+      background:#2b2b2b;
+      color:var(--text);
+      font-weight:700;
+      cursor:pointer;
+      border:1px solid rgba(255,255,255,.14);
+    }
+    button:hover{ filter:brightness(1.06); }
+    button:active{ transform:translateY(1px); }
+    .board{
+      display:grid;
+      grid-template-columns: repeat(8, var(--cell));
+      grid-template-rows: repeat(8, var(--cell));
+      gap: var(--gap);
+      background: var(--line);
+      padding: var(--gap);
+      border-radius: 14px;
+      user-select:none;
+      touch-action:manipulation;
+      margin: 10px auto 0;
+      width: fit-content;
+      box-shadow: 0 10px 28px rgba(0,0,0,.35);
+    }
+    .cell{
+      width:var(--cell);
+      height:var(--cell);
+      background: var(--board-bg);
+      position:relative;
+      border-radius:10px;
+      overflow:hidden;
+    }
+    .cell.hint::after{
+      content:"";
+      position:absolute;
+      inset:0;
+      background: radial-gradient(circle at 50% 50%, var(--hint), transparent 60%);
+      pointer-events:none;
+    }
+    .disc{
+      position:absolute;
+      inset:8%;
+      border-radius:12px;
+      overflow:hidden;
+      display:grid;
+      place-items:center;
+      transform: scale(1);
+      transition: transform .12s ease;
+    }
+    .disc img{
+      width:100%;
+      height:100%;
+      object-fit:contain;
+      image-rendering:auto;
+      filter: drop-shadow(0 2px 2px rgba(0,0,0,.35));
+    }
+    .msg{
+      margin-top:10px;
+      font-size:14px;
+      opacity:.95;
+      line-height:1.5;
+    }
+    .small{ opacity:.8; font-size:12px; }
+    @media (min-width: 740px){
+      :root{ --cell: 62px; }
+      h1{ font-size:20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>オセロ（b.png = あなた / a.png = 相手）</h1>
+
+    <div class="top">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <span class="badge" id="turnBadge">
+              <span class="mini"><img src="b.png" alt="あなた"></span>
+              <span id="turnText">あなたの番</span>
+            </span>
+
+            <span class="badge">
+              <span class="mini"><img src="b.png" alt="あなた"></span>
+              あなた: <b id="pCount">2</b>
+            </span>
+
+            <span class="badge">
+              <span class="mini"><img src="a.png" alt="相手"></span>
+              相手: <b id="eCount">2</b>
+            </span>
+          </div>
+
+          <div class="btns">
+            <button id="restartBtn">リスタート</button>
+            <button id="toggleHintBtn">合法手表示: ON</button>
+          </div>
+        </div>
+        <div class="msg" id="msg">マスをタップ（クリック）して置いてください。</div>
+        <div class="small">※ 相手は簡易AI（ひっくり返せる枚数が最大の手を選択）です。</div>
+      </div>
+    </div>
+
+    <div class="board" id="board" aria-label="オセロ盤"></div>
+  </div>
+
+<script>
+(() => {
+  // 盤面: 0=空, 1=プレイヤー(b.png), -1=相手(a.png)
+  const SIZE = 8;
+  const PLAYER = 1;
+  const ENEMY  = -1;
+
+  const imgPlayer = "b.png";
+  const imgEnemy  = "a.png";
+
+  const boardEl = document.getElementById("board");
+  const msgEl = document.getElementById("msg");
+  const pCountEl = document.getElementById("pCount");
+  const eCountEl = document.getElementById("eCount");
+  const turnTextEl = document.getElementById("turnText");
+  const turnBadgeEl = document.getElementById("turnBadge");
+  const restartBtn = document.getElementById("restartBtn");
+  const toggleHintBtn = document.getElementById("toggleHintBtn");
+
+  let board = [];
+  let turn = PLAYER;
+  let showHints = true;
+  let busy = false;
+
+  const dirs = [
+    [-1,-1], [-1,0], [-1,1],
+    [ 0,-1],         [ 0,1],
+    [ 1,-1], [ 1,0], [ 1,1],
+  ];
+
+  function inBounds(r,c){ return r>=0 && r<SIZE && c>=0 && c<SIZE; }
+
+  function cloneBoard(b){ return b.map(row => row.slice()); }
+
+  function init(){
+    board = Array.from({length: SIZE}, () => Array(SIZE).fill(0));
+    // 初期配置（中央4つ）
+    board[3][3] = ENEMY;
+    board[3][4] = PLAYER;
+    board[4][3] = PLAYER;
+    board[4][4] = ENEMY;
+
+    turn = PLAYER;
+    busy = false;
+    render();
+    updateStatus("マスをタップ（クリック）して置いてください。");
+  }
+
+  function getFlips(b, r, c, who){
+    if (b[r][c] !== 0) return [];
+    const flips = [];
+    for (const [dr,dc] of dirs){
+      let rr = r + dr, cc = c + dc;
+      const line = [];
+      while (inBounds(rr,cc) && b[rr][cc] === -who){
+        line.push([rr,cc]);
+        rr += dr; cc += dc;
+      }
+      if (line.length > 0 && inBounds(rr,cc) && b[rr][cc] === who){
+        flips.push(...line);
+      }
+    }
+    return flips;
+  }
+
+  function getLegalMoves(b, who){
+    const moves = [];
+    for (let r=0; r<SIZE; r++){
+      for (let c=0; c<SIZE; c++){
+        const flips = getFlips(b, r, c, who);
+        if (flips.length) moves.push({r,c,flips});
+      }
+    }
+    return moves;
+  }
+
+  function applyMove(b, move, who){
+    const nb = cloneBoard(b);
+    nb[move.r][move.c] = who;
+    for (const [rr,cc] of move.flips) nb[rr][cc] = who;
+    return nb;
+  }
+
+  function countPieces(b){
+    let p=0,e=0;
+    for (let r=0; r<SIZE; r++){
+      for (let c=0; c<SIZE; c++){
+        if (b[r][c] === PLAYER) p++;
+        else if (b[r][c] === ENEMY) e++;
+      }
+    }
+    return {p,e};
+  }
+
+  function setTurnUI(){
+    if (turn === PLAYER){
+      turnTextEl.textContent = "あなたの番";
+      turnBadgeEl.querySelector("img").src = imgPlayer;
+    } else {
+      turnTextEl.textContent = "相手の番";
+      turnBadgeEl.querySelector("img").src = imgEnemy;
+    }
+  }
+
+  function updateCounts(){
+    const {p,e} = countPieces(board);
+    pCountEl.textContent = p;
+    eCountEl.textContent = e;
+  }
+
+  function updateStatus(text){
+    msgEl.textContent = text;
+  }
+
+  function gameEndCheck(){
+    const pm = getLegalMoves(board, PLAYER).length;
+    const em = getLegalMoves(board, ENEMY).length;
+    if (pm === 0 && em === 0){
+      const {p,e} = countPieces(board);
+      if (p > e) updateStatus(`終了：あなたの勝ち（${p} - ${e}）`);
+      else if (p < e) updateStatus(`終了：相手の勝ち（${p} - ${e}）`);
+      else updateStatus(`終了：引き分け（${p} - ${e}）`);
+      busy = true;
+      return true;
+    }
+    return false;
+  }
+
+  function maybePass(){
+    const legal = getLegalMoves(board, turn);
+    if (legal.length > 0) return false;
+
+    // パス
+    const whoText = (turn === PLAYER) ? "あなた" : "相手";
+    updateStatus(`${whoText}は置ける場所がないためパスします。`);
+    turn = -turn;
+    setTurnUI();
+    render(); // ハイライト更新
+
+    // 連続パスで終了判定
+    gameEndCheck();
+
+    // 相手ターンなら続行
+    if (!busy && turn === ENEMY) {
+      setTimeout(aiMove, 450);
+    }
+    return true;
+  }
+
+  function aiChooseMove(b){
+    const moves = getLegalMoves(b, ENEMY);
+    if (!moves.length) return null;
+
+    // 簡易AI: ひっくり返せる枚数最大、同点なら角優先
+    const corners = new Set(["0,0","0,7","7,0","7,7"]);
+    moves.sort((a,bm) => {
+      const ca = corners.has(`${a.r},${a.c}`) ? 1 : 0;
+      const cb = corners.has(`${bm.r},${bm.c}`) ? 1 : 0;
+      if (cb !== ca) return cb - ca; // 角優先
+      return bm.flips.length - a.flips.length; // 反転枚数
+    });
+    return moves[0];
+  }
+
+  function aiMove(){
+    if (busy) return;
+    if (turn !== ENEMY) return;
+
+    const move = aiChooseMove(board);
+    if (!move){
+      maybePass();
+      return;
+    }
+
+    board = applyMove(board, move, ENEMY);
+    turn = PLAYER;
+    setTurnUI();
+    updateCounts();
+    render();
+
+    if (gameEndCheck()) return;
+    maybePass();
+  }
+
+  function onCellClick(r,c){
+    if (busy) return;
+    if (turn !== PLAYER) return;
+
+    const flips = getFlips(board, r, c, PLAYER);
+    if (!flips.length){
+      updateStatus("そこには置けません（相手の石を挟める場所に置いてください）。");
+      return;
+    }
+
+    board[r][c] = PLAYER;
+    for (const [rr,cc] of flips) board[rr][cc] = PLAYER;
+
+    turn = ENEMY;
+    setTurnUI();
+    updateCounts();
+    render();
+
+    if (gameEndCheck()) return;
+    if (maybePass()) return;
+
+    // AIへ
+    busy = true;
+    setTimeout(() => { busy = false; aiMove(); }, 450);
+  }
+
+  function render(){
+    boardEl.innerHTML = "";
+    setTurnUI();
+    updateCounts();
+
+    const legal = showHints ? getLegalMoves(board, turn).map(m => `${m.r},${m.c}`) : [];
+    const legalSet = new Set(legal);
+
+    for (let r=0; r<SIZE; r++){
+      for (let c=0; c<SIZE; c++){
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        if (showHints && turn === PLAYER && legalSet.has(`${r},${c}`)) {
+          cell.classList.add("hint");
+        }
+        cell.addEventListener("click", () => onCellClick(r,c));
+
+        const v = board[r][c];
+        if (v !== 0){
+          const disc = document.createElement("div");
+          disc.className = "disc";
+          const img = document.createElement("img");
+          img.src = (v === PLAYER) ? imgPlayer : imgEnemy;
+          img.alt = (v === PLAYER) ? "あなた" : "相手";
+          disc.appendChild(img);
+          cell.appendChild(disc);
+        }
+
+        boardEl.appendChild(cell);
+      }
+    }
+  }
+
+  restartBtn.addEventListener("click", () => init());
+  toggleHintBtn.addEventListener("click", () => {
+    showHints = !showHints;
+    toggleHintBtn.textContent = `合法手表示: ${showHints ? "ON" : "OFF"}`;
+    render();
+  });
+
+  // 起動
+  init();
+})();
+</script>
+</body>
+</html>
